@@ -235,7 +235,13 @@ export default {
     const url = new URL(request.url);
 
     if (!url.pathname.startsWith("/api/")) {
-      return env.ASSETS.fetch(request);
+      const asset = await env.ASSETS.fetch(request);
+      if (asset.status !== 404 || request.method !== "GET") {
+        return asset;
+      }
+      // single-page-application fallback: an unknown path is a client-side
+      // route, not a missing file
+      return env.ASSETS.fetch(new URL("/index.html", url));
     }
 
     if (url.pathname === "/api/health") {

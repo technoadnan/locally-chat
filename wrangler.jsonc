@@ -12,14 +12,14 @@
   "assets": {
     // produced by `yarn build:app` (vite `build.outDir`)
     "directory": "./excalidraw-app/build",
-    // client-side routing and shared-scene links (/#json=...) must fall back to
-    // index.html rather than 404
-    "not_found_handling": "single-page-application",
-    "binding": "ASSETS",
-    // without this the asset router answers /api/* with index.html (SPA
-    // fallback) and the Worker never sees the request
-    "run_worker_first": ["/api/*"]
+    "binding": "ASSETS"
   },
+
+  // `not_found_handling` is deliberately left at its default ("none"): with it
+  // set to "single-page-application" the asset router answers /api/* with
+  // index.html and the Worker never sees the request. The Worker does the SPA
+  // fallback itself instead, so client-side routes and shared-scene links
+  // (/#json=...) still land on index.html.
 
   // Note sessions live in a Durable Object with a SQLite store, one per
   // workspace. `new_sqlite_classes` makes `wrangler deploy` create the
