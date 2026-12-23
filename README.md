@@ -18,6 +18,8 @@ Which session is open is global rather than per-tab, preserving upstream's behav
 
 The second floating button opens a notes panel over the left 60% of the window, with the editor dimmed to 0.6 opacity behind it. The text belongs to the session that is open — a board called `hero` has `hero`'s notes, not everyone's — and is saved as you type.
 
+Notes are **markdown**, with a Write/Preview toggle in the panel header. GitHub-flavoured markdown is supported (tables, task lists, strikethrough). What is stored is the text you typed, not a rendered version of it, so nothing is lost if the renderer changes. Raw HTML in a note is shown as text rather than rendered — notes can travel between devices through a shared workspace key, so they are never trusted as markup.
+
 ### Stored on Cloudflare
 
 The browser copy (indexedDB) is still the working copy, so the app keeps working offline and with no backend at all. On top of that, a Cloudflare Worker holds the durable copy:
@@ -31,9 +33,11 @@ The browser copy (indexedDB) is still the working copy, so the app keeps working
 
 **Size limit:** a Durable Object row caps out around 2MB, so the Worker rejects a scene over ~1.5MB. Such a session stays saved in the browser and the panel reports the failure.
 
-### Excalidraw+ removed
+### Upstream links removed
 
 Every Excalidraw+ touchpoint is gone: the hamburger link and sign-up item, the top-right promo banner, the comments and presentation promo sidebar tabs, the "export to Excalidraw+" dialog action and command, the `/excalidraw-plus-export` iframe route, the end-to-end-encryption footer link, the AI and chat rate-limit upsells, and the `index.html` auto-redirect to `app.excalidraw.com`.
+
+The upstream social links are gone too — GitHub, Follow us and Discord in the hamburger menu, and the same four (plus YouTube) in the command palette.
 
 ### Other changes
 
@@ -52,11 +56,12 @@ Every Excalidraw+ touchpoint is gone: the hamburger link and sign-up item, the t
 | `excalidraw-app/data/LocalData.ts` | Saves the open session's scene; cross-session file cleanup |
 | `excalidraw-app/data/localStorage.ts` | Loads a session's scene; storage sizing for the stats panel |
 | `excalidraw-app/components/NoteSessionsPanel.tsx` | The sessions list and sync status |
-| `excalidraw-app/components/NotesPanel.tsx` | The notes panel |
+| `excalidraw-app/components/NotesPanel.tsx` | The notes panel and its markdown preview |
 | `excalidraw-app/components/NoteSessionsLauncher.tsx` | The floating buttons beside the hamburger |
 | `excalidraw-app/App.tsx` | Session state, switching, cross-tab sync, boot-time cloud merge |
 | `excalidraw-app/tests/noteSessions.test.ts` | Tests for the local storage layer |
 | `excalidraw-app/tests/noteSessionsCloud.test.ts` | Tests for notes and cloud sync |
+| `excalidraw-app/tests/NotesPanel.test.tsx` | Tests for the notes panel's markdown rendering |
 
 ## Running it
 
