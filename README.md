@@ -1,44 +1,96 @@
 # locally-chat
 
-A fork of [Excalidraw](https://github.com/excalidraw/excalidraw) that stores **many note sessions** locally instead of the single canvas upstream keeps in `localStorage`.
+A fork of [Excalidraw](https://github.com/excalidraw/excalidraw) that turns the single-canvas whiteboard into **many named note sessions**, each with its own drawing _and_ its own typed notes, stored on Cloudflare.
 
 ## What's different from upstream
 
 Upstream Excalidraw persists exactly one scene, under the fixed `localStorage` keys `excalidraw` (elements) and `excalidraw-state` (appState). Reloading always brings back that one canvas, and there is no way to keep a second one.
 
-This fork replaces that with note sessions:
+### Note sessions
 
-- **Any number of boards.** Create, rename, duplicate and delete them from the _Note sessions_ tab in the right sidebar (also reachable from the hamburger menu). The board you have open is restored on reload.
+- **Any number of boards.** Create, rename, duplicate and delete them from the floating button next to the hamburger menu (also in the hamburger menu itself). The board you have open is restored on reload.
 - **Renaming is the canvas name.** A session's name and the editor's canvas name (`appState.name`) are the same thing, so renaming in either place is reflected in the other.
-- **Scenes live in indexedDB**, one record per session, keyed by session id. Only the small session index (id, name, timestamps) and the id of the open session stay in `localStorage` — several scenes would not fit in its ~5MB budget.
-- **Images are shared across sessions.** Binary files keep their own indexedDB store keyed by file id, as upstream, but obsolete-file cleanup now considers every session's scene rather than only the open one, so images on boards you aren't looking at don't get garbage collected.
 - **Existing scenes are migrated.** On first load the old single-canvas `localStorage` keys are imported as your first note session and then cleared, so nothing is lost.
 
 Which session is open is global rather than per-tab, preserving upstream's behaviour of every tab mirroring the same scene. Opening, renaming or deleting a session in one tab is picked up by the others.
+
+### Per-session notes
+
+The second floating button opens a notes panel over the left 60% of the window, with the editor dimmed to 0.6 opacity behind it. The text belongs to the session that is open — a board called `hero` has `hero`'s notes, not everyone's — and is saved as you type.
+
+### Stored on Cloudflare
+
+The browser copy (indexedDB) is still the working copy, so the app keeps working offline and with no backend at all. On top of that, a Cloudflare Worker holds the durable copy:
+
+- Each session's scene and notes are uploaded a moment after you stop editing, and pulled back on load.
+- The two copies are merged per session by `updatedAt`, last write wins. Deletions are tombstoned server-side so they propagate instead of coming back.
+- Storage is a **Durable Object with a SQLite store, one per workspace**. `wrangler deploy` creates the namespace itself, so there is no database to create by hand and no id to paste into `wrangler.jsonc`.
+- A **workspace key** (shown at the bottom of the note sessions panel) is a random string this browser mints for itself. Paste it into another browser to open the same note sessions there. It is the only thing guarding a workspace — treat it like a password; there is no account system.
+
+**Not synced:** images. Binary files stay in this browser's indexedDB, as upstream. A session pulled onto another device shows its shapes and notes but not its images.
+
+**Size limit:** a Durable Object row caps out around 2MB, so the Worker rejects a scene over ~1.5MB. Such a session stays saved in the browser and the panel reports the failure.
+
+### Excalidraw+ removed
+
+Every Excalidraw+ touchpoint is gone: the hamburger link and sign-up item, the top-right promo banner, the comments and presentation promo sidebar tabs, the "export to Excalidraw+" dialog action and command, the `/excalidraw-plus-export` iframe route, the end-to-end-encryption footer link, the AI and chat rate-limit upsells, and the `index.html` auto-redirect to `app.excalidraw.com`.
+
+### Other changes
+
+- **New installs open in dark mode.** The theme is app-wide rather than per-session, so switching boards no longer flips a dark editor back to light. Your choice is remembered in `localStorage`.
+- **Styles panel on double-click.** A single click on a shape tool selects it; a double-click toggles its styles panel.
 
 ### Where the code lives
 
 | Path | Purpose |
 | --- | --- |
-| `excalidraw-app/data/noteSessions.ts` | The session store: index, per-session scenes, migration |
+| `worker/index.ts` | The Cloudflare Worker: `/api/sessions` and the Durable Object store |
+| `wrangler.jsonc` | Worker + static assets + Durable Object migration |
+| `excalidraw-app/data/noteSessions.ts` | The session store: index, scenes, notes, cloud merge, migration |
+| `excalidraw-app/data/cloudSync.ts` | Transport for the Worker API; the workspace key |
+| `excalidraw-app/data/useNoteSessionNotes.ts` | Loads and debounce-saves the open session's notes |
 | `excalidraw-app/data/LocalData.ts` | Saves the open session's scene; cross-session file cleanup |
 | `excalidraw-app/data/localStorage.ts` | Loads a session's scene; storage sizing for the stats panel |
-| `excalidraw-app/components/NoteSessionsPanel.tsx` | The sessions list UI |
-| `excalidraw-app/App.tsx` | Session state, switching, and cross-tab sync |
-| `excalidraw-app/tests/noteSessions.test.ts` | Tests for the storage layer |
+| `excalidraw-app/components/NoteSessionsPanel.tsx` | The sessions list and sync status |
+| `excalidraw-app/components/NotesPanel.tsx` | The notes panel |
+| `excalidraw-app/components/NoteSessionsLauncher.tsx` | The floating buttons beside the hamburger |
+| `excalidraw-app/App.tsx` | Session state, switching, cross-tab sync, boot-time cloud merge |
+| `excalidraw-app/tests/noteSessions.test.ts` | Tests for the local storage layer |
+| `excalidraw-app/tests/noteSessionsCloud.test.ts` | Tests for notes and cloud sync |
 
 ## Running it
 
 ```bash
 yarn            # install
-yarn start      # dev server on http://localhost:3000
+yarn start      # dev server on http://localhost:3000 (no Worker: browser-only)
 yarn build:app  # production build into excalidraw-app/build
 ```
+
+To exercise cloud sync locally, build first, then run the Worker — it serves the built app _and_ the API on one port:
+
+```bash
+yarn build:app
+npx wrangler dev --local --port 8787   # http://127.0.0.1:8787
+```
+
+`yarn start` proxies `/api` to `127.0.0.1:8787`, so you can also run `wrangler dev` alongside the vite dev server.
+
+### Deploying
+
+From the repo root (yarn workspaces only install correctly from there):
+
+```bash
+yarn build:app
+npx wrangler deploy
+```
+
+In the Cloudflare dashboard the equivalent settings are build command `yarn build:app`, deploy command `npx wrangler deploy`, root directory `/`.
 
 Checks, all of which pass on this branch:
 
 ```bash
 yarn test:typecheck
+npx tsc -p worker/tsconfig.json   # the Worker has its own tsconfig
 yarn test:code
 yarn test:app --watch=false
 ```

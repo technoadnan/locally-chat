@@ -8,16 +8,23 @@ import { STORAGE_KEYS } from "./app_constants";
 const getDarkThemeMediaQuery = (): MediaQueryList | undefined =>
   window.matchMedia?.("(prefers-color-scheme: dark)");
 
+/**
+ * Theme a fresh install opens in. Upstream defaults to light; this fork is a
+ * note-taking app that opens dark unless the user has picked something else,
+ * which is remembered in localStorage.
+ */
+export const DEFAULT_APP_THEME: Theme = THEME.DARK;
+
 export const useHandleAppTheme = () => {
   const [appTheme, setAppTheme] = useState<Theme | "system">(() => {
     return (
       (localStorage.getItem(STORAGE_KEYS.LOCAL_STORAGE_THEME) as
         | Theme
         | "system"
-        | null) || THEME.LIGHT
+        | null) || DEFAULT_APP_THEME
     );
   });
-  const [editorTheme, setEditorTheme] = useState<Theme>(THEME.LIGHT);
+  const [editorTheme, setEditorTheme] = useState<Theme>(DEFAULT_APP_THEME);
 
   useEffect(() => {
     const mediaQuery = getDarkThemeMediaQuery();

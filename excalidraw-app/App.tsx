@@ -42,9 +42,7 @@ import {
   GithubIcon,
   XBrandIcon,
   DiscordIcon,
-  ExcalLogo,
   usersIcon,
-  exportToPlus,
   share,
   youtubeIcon,
 } from "@excalidraw/excalidraw/components/icons";
@@ -90,7 +88,6 @@ import {
 } from "./app-jotai";
 import {
   FIREBASE_STORAGE_PREFIXES,
-  isExcalidrawPlusSignedUser,
   NOTE_SESSIONS_SIDEBAR_TAB,
   STORAGE_KEYS,
   SYNC_BROWSER_TABS_TIMEOUT,
@@ -104,10 +101,6 @@ import Collab, {
 import { AppFooter } from "./components/AppFooter";
 import { AppMainMenu } from "./components/AppMainMenu";
 import { AppWelcomeScreen } from "./components/AppWelcomeScreen";
-import {
-  ExportToExcalidrawPlus,
-  exportToExcalidrawPlus,
-} from "./components/ExportToExcalidrawPlus";
 import { TopErrorBoundary } from "./components/TopErrorBoundary";
 
 import {
@@ -125,13 +118,16 @@ import {
 } from "./data/localStorage";
 import {
   createNoteSession,
+  DEFAULT_NOTE_SESSION_NAME,
   deleteNoteSession,
   duplicateNoteSession,
+  flushCloudPushes,
   getActiveNoteSessionId,
   initializeNoteSessions,
   loadNoteSessions,
   renameNoteSession,
   setActiveNoteSessionId,
+  syncNoteSessionsFromCloud,
 } from "./data/noteSessions";
 
 import { loadFilesFromFirebase } from "./data/firebase";
@@ -154,12 +150,13 @@ import DebugCanvas, {
 } from "./components/DebugCanvas";
 import { useSimulatedCollaborators } from "./debugCollaborators";
 import { AIComponents } from "./components/AI";
-import { ExcalidrawPlusIframeExport } from "./ExcalidrawPlusIframeExport";
 
 import "./index.scss";
 
-import { ExcalidrawPlusPromoBanner } from "./components/ExcalidrawPlusPromoBanner";
 import { AppSidebar } from "./components/AppSidebar";
+import { NoteSessionsLauncher } from "./components/NoteSessionsLauncher";
+import { NotesPanel } from "./components/NotesPanel";
+import { useNoteSessionNotes } from "./data/useNoteSessionNotes";
 
 import type { CollabAPI } from "./collab/Collab";
 import type { NoteSessionMeta } from "./data/noteSessions";
@@ -590,6 +587,9 @@ const ExcalidrawWrapper = () => {
     string | null
   >(() => getActiveNoteSessionId());
 
+  const [notesOpen, setNotesOpen] = useState(false);
+  const { notes, updateNotes } = useNoteSessionNotes(activeNoteSessionId);
+
   /** the session whose scene is currently loaded in the editor */
   const loadedNoteSessionIdRef = useRef<string | null>(null);
 
@@ -624,6 +624,9 @@ const ExcalidrawWrapper = () => {
           ...restoreAppState(data.appState, null),
           // keep the sidebar as the user left it — it's how they got here
           openSidebar: excalidrawAPI.getAppState().openSidebar,
+          // the theme belongs to the app, not to a single note: opening a note
+          // that was last saved in light mode must not flip a dark editor
+          theme: excalidrawAPI.getAppState().theme,
         },
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
       });
@@ -728,6 +731,22 @@ const ExcalidrawWrapper = () => {
       loadedNoteSessionIdRef.current = data.noteSession.id;
       syncNoteSessionsFromStorage();
       initialStatePromiseRef.current.promise.resolve(data.scene);
+
+      // then reconcile with the Cloudflare copy, which may hold sessions this
+      // browser has never seen (or newer versions of ones it has)
+      const outcome = await syncNoteSessionsFromCloud();
+      if (outcome.changed) {
+        // re-resolve which session to open: the active one may have been
+        // deleted on another device
+        const session = await initializeNoteSessions();
+        syncNoteSessionsFromStorage();
+        if (
+          outcome.activeChanged ||
+          session.id !== loadedNoteSessionIdRef.current
+        ) {
+          await loadNoteSessionIntoEditor(session.id);
+        }
+      }
     });
 
     const onHashChange = async (event: HashChangeEvent) => {
@@ -880,6 +899,9 @@ const ExcalidrawWrapper = () => {
   useEffect(() => {
     const unloadHandler = (event: BeforeUnloadEvent) => {
       LocalData.flushSave();
+      // the local write above queues a (debounced) upload; send it now rather
+      // than losing it when the page goes away
+      void flushCloudPushes();
 
       if (
         excalidrawAPI &&
@@ -1089,50 +1111,12 @@ const ExcalidrawWrapper = () => {
     );
   }
 
-  const ExcalidrawPlusCommand = {
-    label: "Excalidraw+",
-    category: DEFAULT_CATEGORIES.links,
-    predicate: true,
-    icon: <div style={{ width: 14 }}>{ExcalLogo}</div>,
-    keywords: ["plus", "cloud", "server"],
-    perform: () => {
-      window.open(
-        `${
-          import.meta.env.VITE_APP_PLUS_LP
-        }/plus?utm_source=excalidraw&utm_medium=app&utm_content=command_palette`,
-        "_blank",
-      );
-    },
-  };
-  const ExcalidrawPlusAppCommand = {
-    label: "Sign up",
-    category: DEFAULT_CATEGORIES.links,
-    predicate: true,
-    icon: <div style={{ width: 14 }}>{ExcalLogo}</div>,
-    keywords: [
-      "excalidraw",
-      "plus",
-      "cloud",
-      "server",
-      "signin",
-      "login",
-      "signup",
-    ],
-    perform: () => {
-      window.open(
-        `${
-          import.meta.env.VITE_APP_PLUS_APP
-        }?utm_source=excalidraw&utm_medium=app&utm_content=command_palette`,
-        "_blank",
-      );
-    },
-  };
-
   return (
     <div
       style={{ height: "100%" }}
       className={clsx("excalidraw-app", {
         "is-collaborating": isCollaborating,
+        "notes-open": notesOpen,
       })}
     >
       <Excalidraw
@@ -1148,30 +1132,6 @@ const ExcalidrawWrapper = () => {
             toggleTheme: true,
             export: {
               onExportToBackend,
-              renderCustomUI: excalidrawAPI
-                ? (elements, appState, files) => {
-                    return (
-                      <ExportToExcalidrawPlus
-                        elements={elements}
-                        appState={appState}
-                        files={files}
-                        name={excalidrawAPI.getName()}
-                        onError={(error) => {
-                          excalidrawAPI?.updateScene({
-                            appState: {
-                              errorMessage: error.message,
-                            },
-                          });
-                        }}
-                        onSuccess={() => {
-                          excalidrawAPI.updateScene({
-                            appState: { openDialog: null },
-                          });
-                        }}
-                      />
-                    );
-                  }
-                : undefined,
             },
           },
         }}
@@ -1182,6 +1142,13 @@ const ExcalidrawWrapper = () => {
         autoFocus={true}
         theme={editorTheme}
         onThemeChange={setAppTheme}
+        renderTopLeftUI={() => (
+          <NoteSessionsLauncher
+            notesOpen={notesOpen}
+            onOpenSessions={openNoteSessionsSidebar}
+            onToggleNotes={() => setNotesOpen((open) => !open)}
+          />
+        )}
         renderTopRightUI={(isMobile) => {
           if (isMobile || !collabAPI || isCollabDisabled) {
             return null;
@@ -1189,12 +1156,6 @@ const ExcalidrawWrapper = () => {
 
           return (
             <div className="excalidraw-ui-top-right">
-              {excalidrawAPI?.getEditorInterface().formFactor === "desktop" && (
-                <ExcalidrawPlusPromoBanner
-                  isSignedIn={isExcalidrawPlusSignedUser}
-                />
-              )}
-
               {collabError.message && <CollabError collabError={collabError} />}
               <LiveCollaborationTrigger
                 isCollaborating={isCollaborating}
@@ -1233,22 +1194,6 @@ const ExcalidrawWrapper = () => {
         <OverwriteConfirmDialog>
           <OverwriteConfirmDialog.Actions.ExportToImage />
           <OverwriteConfirmDialog.Actions.SaveToDisk />
-          {excalidrawAPI && (
-            <OverwriteConfirmDialog.Action
-              title={t("overwriteConfirm.action.excalidrawPlus.title")}
-              actionLabel={t("overwriteConfirm.action.excalidrawPlus.button")}
-              onClick={() => {
-                exportToExcalidrawPlus(
-                  excalidrawAPI.getSceneElements(),
-                  excalidrawAPI.getAppState(),
-                  excalidrawAPI.getFiles(),
-                  excalidrawAPI.getName(),
-                );
-              }}
-            >
-              {t("overwriteConfirm.action.excalidrawPlus.description")}
-            </OverwriteConfirmDialog.Action>
-          )}
         </OverwriteConfirmDialog>
         <AppFooter onChange={() => excalidrawAPI?.refresh()} />
         {excalidrawAPI && <AIComponents excalidrawAPI={excalidrawAPI} />}
@@ -1448,32 +1393,6 @@ const ExcalidrawWrapper = () => {
                 );
               },
             },
-            ...(isExcalidrawPlusSignedUser
-              ? [
-                  {
-                    ...ExcalidrawPlusAppCommand,
-                    label: "Sign in / Go to Excalidraw+",
-                  },
-                ]
-              : [ExcalidrawPlusCommand, ExcalidrawPlusAppCommand]),
-
-            {
-              label: t("overwriteConfirm.action.excalidrawPlus.button"),
-              category: DEFAULT_CATEGORIES.export,
-              icon: exportToPlus,
-              predicate: true,
-              keywords: ["plus", "export", "save", "backup"],
-              perform: () => {
-                if (excalidrawAPI) {
-                  exportToExcalidrawPlus(
-                    excalidrawAPI.getSceneElements(),
-                    excalidrawAPI.getAppState(),
-                    excalidrawAPI.getFiles(),
-                    excalidrawAPI.getName(),
-                  );
-                }
-              },
-            },
             {
               label: t("labels.installPWA"),
               category: DEFAULT_CATEGORIES.app,
@@ -1499,17 +1418,26 @@ const ExcalidrawWrapper = () => {
           />
         )}
       </Excalidraw>
+
+      {/* a sibling of <Excalidraw>, not a child: the editor behind it is
+          dimmed (see `.excalidraw-app.notes-open` in index.scss) and the notes
+          must not be dimmed with it */}
+      <NotesPanel
+        open={notesOpen}
+        sessionName={
+          noteSessions.find((session) => session.id === activeNoteSessionId)
+            ?.name ?? DEFAULT_NOTE_SESSION_NAME
+        }
+        notes={notes}
+        theme={editorTheme}
+        onChange={updateNotes}
+        onClose={() => setNotesOpen(false)}
+      />
     </div>
   );
 };
 
 const ExcalidrawApp = () => {
-  const isCloudExportWindow =
-    window.location.pathname === "/excalidraw-plus-export";
-  if (isCloudExportWindow) {
-    return <ExcalidrawPlusIframeExport />;
-  }
-
   return (
     <TopErrorBoundary>
       <Provider store={appJotaiStore}>

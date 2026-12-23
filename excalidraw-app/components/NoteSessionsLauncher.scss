@@ -1,0 +1,23 @@
+.excalidraw {
+  .excalidraw-ui-top-left .note-sessions-launcher {
+    // `renderTopLeftUI` output is rendered before the hamburger in the DOM;
+    // ordering it after keeps the hamburger where users expect it
+    order: 1;
+
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    pointer-events: var(--ui-pointerEvents);
+
+    .note-sessions-launcher__button--active {
+      --background: var(--color-primary);
+      background-color: var(--background);
+      color: #fff;
+
+      &:hover {
+        --background: var(--color-primary-darker);
+        background-color: var(--background);
+      }
+    }
+  }
+}
