@@ -7,6 +7,9 @@ import {
 } from "@excalidraw/excalidraw/components/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useAtomValue } from "../app-jotai";
+import { cloudSyncStateAtom, getWorkspaceId } from "../data/cloudSync";
+
 import "./NoteSessionsPanel.scss";
 
 import type { NoteSessionMeta } from "../data/noteSessions";
@@ -173,7 +176,7 @@ export const NoteSessionsPanel = ({
       if (
         session &&
         window.confirm(
-          `Delete "${session.name}"? This permanently removes the note session from this browser.`,
+          `Delete "${session.name}"? This permanently removes the note session, here and in the cloud.`,
         )
       ) {
         onDelete(id);
@@ -226,9 +229,63 @@ export const NoteSessionsPanel = ({
         </ul>
       )}
 
-      <p className="note-sessions-panel__footnote">
-        Note sessions are stored in this browser only.
-      </p>
+      <CloudSyncFooter />
+    </div>
+  );
+};
+
+const CloudSyncFooter = () => {
+  const syncState = useAtomValue(cloudSyncStateAtom);
+  const [keyShown, setKeyShown] = useState(false);
+
+  const status = (() => {
+    switch (syncState.status) {
+      case "syncing":
+        return "Syncing with the cloud…";
+      case "synced":
+        return `Saved in this browser and in the cloud · ${relativeTime(
+          syncState.at,
+        )}`;
+      case "error":
+        return `Saved in this browser. Cloud sync failed: ${syncState.message}`;
+      case "unavailable":
+        return "Saved in this browser only — no cloud backend is serving this app.";
+      case "unknown":
+      default:
+        return "Checking for the cloud backend…";
+    }
+  })();
+
+  const cloudAvailable =
+    syncState.status === "syncing" ||
+    syncState.status === "synced" ||
+    syncState.status === "error";
+
+  return (
+    <div className="note-sessions-panel__footnote">
+      <p>{status}</p>
+      {cloudAvailable && (
+        <p>
+          <button
+            type="button"
+            className="note-sessions-panel__linkish"
+            onClick={() => setKeyShown((shown) => !shown)}
+          >
+            {keyShown ? "Hide workspace key" : "Show workspace key"}
+          </button>
+          {keyShown && (
+            <>
+              <code className="note-sessions-panel__workspace-key">
+                {getWorkspaceId()}
+              </code>
+              <span>
+                Paste this key into another browser to open the same note
+                sessions there. Anyone who has it can read and change them.
+              </span>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 };

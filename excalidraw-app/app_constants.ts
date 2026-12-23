@@ -1,5 +1,9 @@
 // time constants (ms)
 export const SAVE_TO_LOCAL_STORAGE_TIMEOUT = 300;
+/** how long edits are coalesced before being pushed to the Cloudflare Worker */
+export const CLOUD_PUSH_TIMEOUT = 1500;
+/** how long typing in the notes panel is coalesced before it is persisted */
+export const NOTES_SAVE_TIMEOUT = 400;
 export const INITIAL_SCENE_UPDATE_TIMEOUT = 5000;
 export const FILE_UPLOAD_TIMEOUT = 300;
 export const LOAD_IMAGES_TIMEOUT = 500;
@@ -44,6 +48,8 @@ export const STORAGE_KEYS = {
   LOCAL_STORAGE_NOTE_SESSIONS: "excalidraw-note-sessions",
   /** id of the note session currently open */
   LOCAL_STORAGE_ACTIVE_NOTE_SESSION: "excalidraw-note-session-active",
+  /** opaque key identifying this browser's workspace on the Cloudflare Worker */
+  LOCAL_STORAGE_WORKSPACE: "excalidraw-note-workspace",
   VERSION_DATA_STATE: "version-dataState",
   VERSION_FILES: "version-files",
   VERSION_NOTE_SESSIONS: "version-noteSessions",
@@ -52,6 +58,8 @@ export const STORAGE_KEYS = {
   IDB_TTD_CHATS: "excalidraw-ttd-chats",
   /** scene data (elements + appState), keyed by note session id */
   IDB_NOTE_SESSIONS: "excalidraw-note-session-scenes",
+  /** typed notes, keyed by note session id */
+  IDB_NOTE_SESSION_NOTES: "excalidraw-note-session-notes",
 
   // do not use apart from migrations
   __LEGACY_LOCAL_STORAGE_LIBRARY: "excalidraw-library",
@@ -61,11 +69,3 @@ export const STORAGE_KEYS = {
 
 /** sidebar tab listing the locally-stored note sessions */
 export const NOTE_SESSIONS_SIDEBAR_TAB = "note-sessions";
-
-export const COOKIES = {
-  AUTH_STATE_COOKIE: "excplus-auth",
-} as const;
-
-export const isExcalidrawPlusSignedUser = document.cookie.includes(
-  COOKIES.AUTH_STATE_COOKIE,
-);

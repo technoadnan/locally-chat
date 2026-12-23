@@ -7,14 +7,36 @@
   // the root of a workspace"). Naming the built app explicitly here settles it,
   // so `wrangler deploy` can keep running from the repo root — which it has to,
   // since yarn workspaces only install correctly from there.
-  //
-  // The app is a static SPA with no server code, so there's no `main` worker
-  // script: Cloudflare serves the assets directly.
+  "main": "./worker/index.ts",
+
   "assets": {
     // produced by `yarn build:app` (vite `build.outDir`)
     "directory": "./excalidraw-app/build",
-    // client-side routing and shared-scene links (/#json=...) must fall back to
-    // index.html rather than 404
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS"
+  },
+
+  // `not_found_handling` is deliberately left at its default ("none"): with it
+  // set to "single-page-application" the asset router answers /api/* with
+  // index.html and the Worker never sees the request. The Worker does the SPA
+  // fallback itself instead, so client-side routes and shared-scene links
+  // (/#json=...) still land on index.html.
+
+  // Note sessions live in a Durable Object with a SQLite store, one per
+  // workspace. `new_sqlite_classes` makes `wrangler deploy` create the
+  // namespace itself, so there is no database to create by hand and no id to
+  // paste in here before the first deploy.
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "NOTES",
+        "class_name": "NotesStore"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["NotesStore"]
+    }
+  ]
 }

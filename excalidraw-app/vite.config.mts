@@ -17,6 +17,13 @@ export default defineConfig(({ mode }) => {
       port: Number(envVars.VITE_APP_PORT || 3000),
       // open the browser
       open: true,
+      // `yarn start` serves the app without the Cloudflare Worker, so the note
+      // sessions API 404s and the app runs browser-only. Run
+      // `npx wrangler dev --port 8787` from the repo root alongside it to
+      // exercise cloud sync in dev.
+      proxy: {
+        "/api": "http://127.0.0.1:8787",
+      },
     },
     // We need to specify the envDir since now there are no
     //more located in parallel with the vite.config.ts file but in parent dir
